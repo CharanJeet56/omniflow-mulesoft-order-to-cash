@@ -1,0 +1,7 @@
+# Local Studio run. Salesforce and the DB System API are both reached over HTTPS 443.
+http:
+  port: "8083"
+db-sys:
+  protocol: "HTTPS"
+  host: "omniflow-db-sys-api-hz3c0i.5sc6y6-4.usa-e2.cloudhub.io"
+  port: "443"

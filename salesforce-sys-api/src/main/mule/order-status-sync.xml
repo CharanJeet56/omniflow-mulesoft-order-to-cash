@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Event-driven sync: Salesforce Order status change -> Platform Event -> DB System API.
+     Published by the OmniFlowOrderStatusTrigger Apex trigger on Order (after update). -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <flow name="sf-order-status-listener" maxConcurrency="1">
+        <!-- Connector 12.x: Replay channel listener (replaces subscribe-channel-listener). ONLY_NEW = events published after the app subscribes. -->
+        <salesforce:replay-channel-listener doc:name="OmniFlow_Order_Status__e"
+                                            config-ref="Salesforce_Config"
+                                            streamingChannel="${sf.statusChannel}"
+                                            replayOption="ONLY_NEW"/>
+        <logger level="INFO" doc:name="SF_EVENT_RECEIVED"
+                message="#[write({event: 'SF_EVENT_RECEIVED', raw: payload}, 'application/json', {indent: false})]"/>
+
+        <ee:transform doc:name="Event to status update">
+            <ee:message>
+                <ee:set-payload resource="dwl/platform-event-to-patch.dwl"/>
+            </ee:message>
+        </ee:transform>
+        <set-variable variableName="update" value="#[payload]"/>
+
+        <choice doc:name="Has an OmniFlow status?">
+            <when expression="#[vars.update.orderId != null and vars.update.status != null]">
+                <!-- Retry transient failures (CloudHub app waking, network blips) before giving up -->
+                <until-successful doc:name="Retry 3x" maxRetries="3" millisBetweenRetries="2000">
+                    <http:request method="PATCH" doc:name="PATCH /orders/{orderId}" config-ref="db-sys-api-request-config"
+                                  path="/orders/{orderId}" responseTimeout="${db-sys.timeout}">
+                        <http:body><![CDATA[#[output application/json --- { status: vars.update.status, sfOrderId: vars.update.sfOrderId }]]]></http:body>
+                        <http:uri-params><![CDATA[#[{ orderId: vars.update.orderId }]]]></http:uri-params>
+                    </http:request>
+                </until-successful>
+                <logger level="INFO" doc:name="SF_STATUS_SYNCED"
+                        message="#[write({event: 'SF_STATUS_SYNCED', orderId: vars.update.orderId, sfStatus: vars.update.sfStatus, status: vars.update.status}, 'application/json', {indent: false})]"/>
+            </when>
+            <otherwise>
+                <logger level="WARN" doc:name="SF_STATUS_IGNORED"
+                        message="#[write({event: 'SF_STATUS_IGNORED', reason: 'no OmniFlow equivalent or no order id', update: vars.update}, 'application/json', {indent: false})]"/>
+            </otherwise>
+        </choice>
+
+        <!-- Never let one bad event stop the subscription -->
+        <error-handler>
+            <on-error-continue type="ANY">
+                <logger level="ERROR" doc:name="SF_STATUS_SYNC_FAILED"
+                        message="#[write({event: 'SF_STATUS_SYNC_FAILED', orderId: vars.update.orderId default null, errorType: (error.errorType.namespace default '') ++ ':' ++ (error.errorType.identifier default ''), detail: error.description}, 'application/json', {indent: false})]"/>
+            </on-error-continue>
+        </error-handler>
+    </flow>
+</mule>

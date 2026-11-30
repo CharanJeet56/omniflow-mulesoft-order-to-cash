@@ -1,0 +1,7 @@
+{
+  "email": "priya.sharma@example.com",
+  "firstName": "Priya",
+  "lastName": "Sharma",
+  "phone": "+91 98765 43210",
+  "shippingAddress": { "line1": "Plot 12, Road No. 3", "city": "Hyderabad", "state": "Telangana", "postalCode": "500034", "country": "IN" }
+}

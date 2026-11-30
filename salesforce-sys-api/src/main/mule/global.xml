@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd
+        http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <global-property doc:name="env" name="env" value="local"/>
+    <configuration-properties doc:name="common" file="config/config-common.yaml"/>
+    <configuration-properties doc:name="per-env" file="config/config-${env}.yaml"/>
+
+    <configuration doc:name="Default error handler" defaultErrorHandler-ref="global-error-handler"/>
+
+    <http:listener-config name="salesforce-sys-api-httpListenerConfig" doc:name="HTTP Listener config">
+        <http:listener-connection host="0.0.0.0" port="${http.port}"/>
+    </http:listener-config>
+
+    <apikit:config name="salesforce-sys-api-config" api="salesforce-sys-api.raml"
+                   outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>
+
+    <!-- OAuth 2.0 Client Credentials via the "OmniFlow MuleSoft Integration" External Client App
+         (runs as the integration user). No password/SOAP login, which new orgs disable and Salesforce
+         retires in Summer '27. Client ID/secret come from secure runtime properties only. -->
+    <salesforce:sfdc-config name="Salesforce_Config" doc:name="Salesforce">
+        <salesforce:oauth-client-credentials-connection>
+            <salesforce:oauth-client-credentials clientId="${sf.clientId}" clientSecret="${sf.clientSecret}" tokenUrl="${sf.tokenUrl}"/>
+        </salesforce:oauth-client-credentials-connection>
+    </salesforce:sfdc-config>
+
+    <!-- Status changes from Salesforce are written back through the DB System API -->
+    <http:request-config name="db-sys-api-request-config" doc:name="DB System API" basePath="${db-sys.basePath}">
+        <http:request-connection protocol="${db-sys.protocol}" host="${db-sys.host}" port="${db-sys.port}"/>
+    </http:request-config>
+
+    <!-- ===================== Global error handler ===================== -->
+    <error-handler name="global-error-handler">
+        <on-error-propagate type="APIKIT:BAD_REQUEST">
+            <set-variable variableName="httpStatus" value="#[400]"/>
+            <set-variable variableName="errorCode" value="BAD_REQUEST"/>
+            <flow-ref name="build-error-response"/>
+        </on-error-propagate>
+        <on-error-propagate type="APIKIT:NOT_FOUND, APP:NOT_FOUND">
+            <set-variable variableName="httpStatus" value="#[404]"/>
+            <set-variable variableName="errorCode" value="NOT_FOUND"/>
+            <flow-ref name="build-error-response"/>
+        </on-error-propagate>
+        <on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED">
+            <set-variable variableName="httpStatus" value="#[405]"/>
+            <set-variable variableName="errorCode" value="METHOD_NOT_ALLOWED"/>
+            <flow-ref name="build-error-response"/>
+        </on-error-propagate>
+        <on-error-propagate type="APIKIT:NOT_ACCEPTABLE">
+            <set-variable variableName="httpStatus" value="#[406]"/>
+            <set-variable variableName="errorCode" value="NOT_ACCEPTABLE"/>
+            <flow-ref name="build-error-response"/>
+        </on-error-propagate>
+        <on-error-propagate type="APIKIT:UNSUPPORTED_MEDIA_TYPE">
+            <set-variable variableName="httpStatus" value="#[415]"/>
+            <set-variable variableName="errorCode" value="UNSUPPORTED_MEDIA_TYPE"/>
+            <flow-ref name="build-error-response"/>
+        </on-error-propagate>
+        <on-error-propagate type="APIKIT:NOT_IMPLEMENTED">
+            <set-variable variableName="httpStatus" value="#[501]"/>
+            <set-variable variableName="errorCode" value="NOT_IMPLEMENTED"/>
+            <flow-ref name="build-error-response"/>
+        </on-error-propagate>
+        <on-error-propagate type="APP:SF_REJECTED">
+            <set-variable variableName="httpStatus" value="#[502]"/>
+            <set-variable variableName="errorCode" value="SALESFORCE_REJECTED"/>
+            <flow-ref name="build-error-response"/>
+        </on-error-propagate>
+        <on-error-propagate when="#[error.errorType.namespace == 'SALESFORCE' and error.errorType.identifier == 'CONNECTIVITY']">
+            <set-variable variableName="httpStatus" value="#[503]"/>
+            <set-variable variableName="errorCode" value="SALESFORCE_UNAVAILABLE"/>
+            <set-variable variableName="errorMessage" value="Salesforce is unavailable or the login failed"/>
+            <flow-ref name="build-error-response"/>
+        </on-error-propagate>
+        <on-error-propagate when="#[error.errorType.namespace == 'SALESFORCE']">
+            <set-variable variableName="httpStatus" value="#[502]"/>
+            <set-variable variableName="errorCode" value="SALESFORCE_ERROR"/>
+            <flow-ref name="build-error-response"/>
+        </on-error-propagate>
+        <on-error-propagate type="ANY">
+            <set-variable variableName="httpStatus" value="#[500]"/>
+            <set-variable variableName="errorCode" value="INTERNAL_ERROR"/>
+            <set-variable variableName="errorMessage" value="Unexpected error"/>
+            <flow-ref name="build-error-response"/>
+        </on-error-propagate>
+    </error-handler>
+
+    <sub-flow name="build-error-response">
+        <logger level="ERROR" doc:name="Log error"
+                message="#[write({event: 'ERROR', code: vars.errorCode, status: vars.httpStatus, errorType: (error.errorType.namespace default '') ++ ':' ++ (error.errorType.identifier default ''), detail: error.description}, 'application/json', {indent: false})]"/>
+        <ee:transform doc:name="Error body">
+            <ee:message>
+                <ee:set-payload resource="dwl/error-response.dwl"/>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+</mule>

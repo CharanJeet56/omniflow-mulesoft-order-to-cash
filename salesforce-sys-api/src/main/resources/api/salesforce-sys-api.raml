@@ -1,0 +1,83 @@
+#%RAML 1.0
+title: OmniFlow Salesforce System API
+version: v1
+baseUri: https://{host}/api
+protocols: [ HTTPS, HTTP ]
+mediaType: application/json
+description: |
+  System API over Salesforce (Account, Order, Platform Events).
+  Upserts are idempotent: Accounts are keyed on Customer_Email__c, Orders on OmniFlow_Order_Id__c.
+  Also listens to the OmniFlow_Order_Status__e platform event and syncs status changes back to the DB System API.
+
+uses:
+  ord: libraries/order-types.raml
+  sf: libraries/sf-types.raml
+
+traits:
+  correlated: !include traits/correlated.raml
+
+/health:
+  get:
+    description: Checks the Salesforce connection with a lightweight SOQL query.
+    responses:
+      200:
+        body:
+          application/json:
+            type: ord.Health
+
+/accounts:
+  put:
+    is: [ correlated ]
+    description: Create or update the customer's Account (matched on email).
+    body:
+      application/json:
+        type: sf.AccountUpsert
+        example: !include examples/account-upsert.json
+    responses:
+      200:
+        body:
+          application/json:
+            type: sf.AccountResult
+            example: !include examples/account-result.json
+      502:
+        description: Salesforce rejected the record
+        body:
+          application/json:
+            type: ord.Error
+
+/orders:
+  put:
+    is: [ correlated ]
+    description: Create or update the Salesforce Order for an OmniFlow order (matched on orderId).
+    body:
+      application/json:
+        type: sf.OrderUpsert
+        example: !include examples/order-upsert.json
+    responses:
+      200:
+        body:
+          application/json:
+            type: sf.OrderResult
+            example: !include examples/order-result.json
+      502:
+        body:
+          application/json:
+            type: ord.Error
+  /{orderId}:
+    uriParameters:
+      orderId:
+        type: string
+        pattern: '^ORD-[0-9]{6,12}$'
+    get:
+      is: [ correlated ]
+      description: The Salesforce view of an OmniFlow order, including its mapped status.
+      responses:
+        200:
+          body:
+            application/json:
+              type: sf.SfOrder
+              example: !include examples/sf-order.json
+        404:
+          body:
+            application/json:
+              type: ord.Error

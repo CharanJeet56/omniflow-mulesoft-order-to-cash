@@ -98,7 +98,27 @@ CloudHub can't reach Docker on your laptop, so use a free hosted Postgres for `d
 ## Roadmap
 
 - [x] **Week 1** – RAML specs (published to Exchange), Experience API, PostgreSQL System API on Neon, Postman tests, both apps on CloudHub 2.0
-- [ ] **Week 2** – Salesforce System API (Accounts, Orders, Platform Events), SOAP ERP System API (WSDL mock)
+- [~] **Week 2** – Salesforce System API (Accounts, Orders, Platform Events) ✅ built · SOAP ERP System API (WSDL mock) next
+
+## Salesforce System API (`salesforce-sys-api`, port 8083 locally)
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/health` | Logs in to Salesforce and runs a tiny SOQL query |
+| PUT | `/api/accounts` | Upserts an Account on the `Customer_Email__c` external ID (no duplicate customers) |
+| PUT | `/api/orders` | Upserts an Order on `OmniFlow_Order_Id__c`; new orders start as Draft, Activated ones are never reset |
+| GET | `/api/orders/{orderId}` | Salesforce view of an OmniFlow order, with the status mapped to OmniFlow's |
+| (listener) | `/event/OmniFlow_Order_Status__e` | Platform Event subscriber → `PATCH db-sys-api /orders/{id}` with retry |
+
+Salesforce org setup (done in Setup UI): `Account.Customer_Email__c` (Email, unique, external ID),
+`Order.OmniFlow_Order_Id__c` (Text 20, unique, external ID), `Order.OmniFlow_Total__c` (Currency 16,2),
+Platform Event `OmniFlow_Order_Status__e` (`Order_Id__c`, `Status__c`, `Sf_Order_Id__c`) and the
+`OmniFlowOrderStatusTrigger` Apex trigger (after update on Order) that publishes it.
+
+Status mapping: `Draft → RECEIVED`, `Activated → CONFIRMED`; custom Order statuses named SHIPPED / CANCELLED / REJECTED pass through.
+
+Secrets: `sf.password` and `sf.token` are never in the repo. Locally pass them as Studio run arguments
+(`-Dsf.password=... -Dsf.token=...`); on CloudHub set them as hidden properties.
 - [ ] **Week 3** – Order Process API (scatter-gather, Object Store idempotency, Anypoint MQ/JMS, DLQ), SFTP → Batch inventory sync
 - [ ] **Week 4** – API Manager (OAuth 2.0/JWT, Client ID, rate limiting), TLS, secure properties, JSON logging, Monitoring, MUnit 80%+
 - [ ] **Week 5** – GitHub Actions + Jenkinsfile CI/CD, Kafka shipment events, AI/MCP triage add-on, demo video

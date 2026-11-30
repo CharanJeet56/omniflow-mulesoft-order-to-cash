@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "OmniFlow - Week 1",
+    "name": "OmniFlow",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Run in order with the Collection Runner or: newman run postman/omniflow.postman_collection.json"
   },
@@ -19,6 +19,18 @@
     },
     {
       "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "sfBaseUrl",
+      "value": "http://localhost:8083/api"
+    },
+    {
+      "key": "sfAccountId",
+      "value": ""
+    },
+    {
+      "key": "sfOrderId",
       "value": ""
     }
   ],
@@ -577,6 +589,264 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('confirmed', () => pm.expect(pm.response.json().status).to.eql('CONFIRMED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Salesforce System API",
+      "item": [
+        {
+          "name": "Health (Salesforce login)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{sfBaseUrl}}/health",
+              "host": [
+                "{{sfBaseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('salesforce UP', () => pm.expect(pm.response.json().dependencies.salesforce).to.eql('UP'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upsert Account (by email)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{sfBaseUrl}}/accounts",
+              "host": [
+                "{{sfBaseUrl}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"priya.sharma@example.com\",\n  \"firstName\": \"Priya\",\n  \"lastName\": \"Sharma\",\n  \"phone\": \"+91 98765 43210\",\n  \"shippingAddress\": {\n    \"line1\": \"Plot 12, Road No. 3\",\n    \"city\": \"Hyderabad\",\n    \"state\": \"Telangana\",\n    \"postalCode\": \"500034\",\n    \"country\": \"IN\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('account id', () => pm.expect(b.sfAccountId).to.match(/^001/));",
+                  "pm.collectionVariables.set('sfAccountId', b.sfAccountId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upsert Account again (same Id, no duplicate)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{sfBaseUrl}}/accounts",
+              "host": [
+                "{{sfBaseUrl}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"PRIYA.SHARMA@example.com\",\n  \"firstName\": \"Priya\",\n  \"lastName\": \"Sharma\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('same Account', () => pm.expect(pm.response.json().sfAccountId).to.eql(pm.collectionVariables.get('sfAccountId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upsert Order (uses orderId from Create order)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{sfBaseUrl}}/orders",
+              "host": [
+                "{{sfBaseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{orderId}}\",\n  \"sfAccountId\": \"{{sfAccountId}}\",\n  \"totalAmount\": 4097.0,\n  \"currency\": \"INR\",\n  \"description\": \"Created from Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('order id', () => pm.expect(b.sfOrderId).to.match(/^801/));",
+                  "pm.collectionVariables.set('sfOrderId', b.sfOrderId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Salesforce view of order",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{sfBaseUrl}}/orders/{{orderId}}",
+              "host": [
+                "{{sfBaseUrl}}"
+              ],
+              "path": [
+                "orders",
+                "{{orderId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('linked', () => pm.expect(pm.response.json().sfOrderId).to.eql(pm.collectionVariables.get('sfOrderId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get unknown order (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{sfBaseUrl}}/orders/ORD-999999999",
+              "host": [
+                "{{sfBaseUrl}}"
+              ],
+              "path": [
+                "orders",
+                "ORD-999999999"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
                 ]
               }
             }

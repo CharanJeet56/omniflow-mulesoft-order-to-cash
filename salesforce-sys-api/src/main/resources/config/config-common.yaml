@@ -1,0 +1,12 @@
+app:
+  name: "omniflow-salesforce-sys-api"
+sf:
+  # OAuth 2.0 Client Credentials (External Client App "OmniFlow MuleSoft Integration")
+  tokenUrl: "https://orgfarm-367a9e2366-dev-ed.develop.my.salesforce.com/services/oauth2/token"
+  statusChannel: "/event/OmniFlow_Order_Status__e"
+  # sf.clientId and sf.clientSecret are NEVER stored here.
+  # Local: Studio Run Configuration > Arguments:  -Dsf.clientId=... -Dsf.clientSecret=...
+  # CloudHub: Runtime Manager > Properties (hidden via mule-artifact.json secureProperties)
+db-sys:
+  basePath: "/api"
+  timeout: "10000"

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <!-- ============================ HEALTH ============================ -->
+    <sub-flow name="sf-health-check">
+        <salesforce:query doc:name="SELECT Organization" config-ref="Salesforce_Config">
+            <salesforce:salesforce-query><![CDATA[SELECT Id FROM Organization LIMIT 1]]></salesforce:salesforce-query>
+        </salesforce:query>
+        <ee:transform doc:name="Health body">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "UP",
+  app: p('app.name'),
+  dependencies: { salesforce: if (isEmpty(payload)) "UNKNOWN" else "UP" },
+  timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ssXXX"}
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <!-- ============================ ACCOUNTS ============================ -->
+    <sub-flow name="upsert-account">
+        <set-variable variableName="email" value="#[lower(trim(payload.email))]"/>
+        <logger level="INFO" doc:name="SF_UPSERT_ACCOUNT"
+                message="#[write({event: 'SF_UPSERT_ACCOUNT', email: vars.email}, 'application/json', {indent: false})]"/>
+        <ee:transform doc:name="To Salesforce Account">
+            <ee:message>
+                <ee:set-payload resource="dwl/to-sf-account.dwl"/>
+            </ee:message>
+        </ee:transform>
+        <!-- Upsert on the Customer_Email__c external ID: the same customer never creates a duplicate Account -->
+        <salesforce:upsert doc:name="Upsert Account" config-ref="Salesforce_Config"
+                           objectType="Account" externalIdFieldName="Customer_Email__c"/>
+        <flow-ref doc:name="Fail if Salesforce rejected it" name="assert-sf-success"/>
+        <ee:transform doc:name="AccountResult">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ sfAccountId: payload.items[0].id, email: vars.email }]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <!-- ============================= ORDERS ============================= -->
+    <sub-flow name="upsert-order">
+        <set-variable variableName="request" value="#[payload]"/>
+        <set-variable variableName="orderId" value="#[payload.orderId]"/>
+        <logger level="INFO" doc:name="SF_UPSERT_ORDER"
+                message="#[write({event: 'SF_UPSERT_ORDER', orderId: vars.orderId, total: payload.totalAmount}, 'application/json', {indent: false})]"/>
+
+        <!-- Look up first: a new order is created as Draft; an existing (maybe Activated) one only gets updated -->
+        <flow-ref doc:name="Find existing Salesforce order" name="query-sf-order"/>
+        <set-variable variableName="existingOrder" value="#[vars.sfOrder]"/>
+
+        <ee:transform doc:name="To Salesforce Order">
+            <ee:message>
+                <ee:set-payload resource="dwl/to-sf-order.dwl"/>
+            </ee:message>
+        </ee:transform>
+        <salesforce:upsert doc:name="Upsert Order" config-ref="Salesforce_Config"
+                           objectType="Order" externalIdFieldName="OmniFlow_Order_Id__c"/>
+        <flow-ref doc:name="Fail if Salesforce rejected it" name="assert-sf-success"/>
+        <ee:transform doc:name="OrderResult">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  orderId: vars.orderId,
+  sfOrderId: payload.items[0].id,
+  sfAccountId: vars.existingOrder.AccountId default vars.request.sfAccountId
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <sub-flow name="get-sf-order">
+        <flow-ref doc:name="Query Salesforce order" name="query-sf-order"/>
+        <choice doc:name="Found?">
+            <when expression="#[vars.sfOrder == null]">
+                <set-variable variableName="errorMessage" value="#['No Salesforce order linked to ' ++ vars.orderId]"/>
+                <raise-error type="APP:NOT_FOUND" description="Salesforce order not found"/>
+            </when>
+        </choice>
+        <ee:transform doc:name="SfOrder">
+            <ee:message>
+                <ee:set-payload resource="dwl/sf-order-response.dwl"/>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <!-- Sets vars.sfOrder to the Salesforce Order for vars.orderId, or null -->
+    <sub-flow name="query-sf-order">
+        <salesforce:query doc:name="SOQL Order by OmniFlow id" config-ref="Salesforce_Config" target="sfOrders">
+            <salesforce:salesforce-query><![CDATA[SELECT Id, AccountId, Status, EffectiveDate, OmniFlow_Order_Id__c, OmniFlow_Total__c, LastModifiedDate FROM Order WHERE OmniFlow_Order_Id__c = ':orderId' LIMIT 1]]></salesforce:salesforce-query>
+            <salesforce:parameters><![CDATA[#[output application/java --- { orderId: vars.orderId }]]]></salesforce:parameters>
+        </salesforce:query>
+        <set-variable variableName="sfOrder" value="#[if (isEmpty(vars.sfOrders)) null else vars.sfOrders[0]]"/>
+    </sub-flow>
+
+    <!-- Salesforce returns per-record results instead of throwing: turn a failed record into APP:SF_REJECTED -->
+    <sub-flow name="assert-sf-success">
+        <choice doc:name="All records saved?">
+            <when expression="#[not (payload.successful default false)]">
+                <set-variable variableName="errorMessage" doc:name="Salesforce's reason"
+                              value="#['Salesforce rejected the record: ' ++ ((payload.items[0].message default write(payload.items[0].payload.errors default 'no details', 'application/json')) as String)]"/>
+                <raise-error type="APP:SF_REJECTED" description="Salesforce rejected the record"/>
+            </when>
+        </choice>
+    </sub-flow>
+</mule>

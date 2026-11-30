@@ -1,0 +1,52 @@
+#%RAML 1.0 Library
+usage: Salesforce-facing types for the OmniFlow Salesforce System API.
+
+uses:
+  ord: order-types.raml
+
+types:
+  AccountUpsert:
+    type: object
+    description: Upserted into Salesforce Account using Customer_Email__c as the external ID.
+    properties:
+      email: { type: string, pattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$' }
+      firstName: { type: string, minLength: 1, maxLength: 80 }
+      lastName: { type: string, minLength: 1, maxLength: 80 }
+      phone?: string
+      shippingAddress?: ord.Address
+
+  AccountResult:
+    type: object
+    properties:
+      sfAccountId: string
+      email: string
+
+  OrderUpsert:
+    type: object
+    description: Upserted into Salesforce Order using OmniFlow_Order_Id__c as the external ID.
+    properties:
+      orderId: { type: string, pattern: '^ORD-[0-9]{6,12}$' }
+      sfAccountId: { type: string, minLength: 15, maxLength: 18 }
+      totalAmount: { type: number, minimum: 0 }
+      currency?: ord.CurrencyCode
+      orderDate?: date-only
+      description?: { type: string, maxLength: 255 }
+
+  OrderResult:
+    type: object
+    properties:
+      orderId: string
+      sfOrderId: string
+      sfAccountId: string
+
+  SfOrder:
+    type: object
+    properties:
+      orderId: string
+      sfOrderId: string
+      sfAccountId: string
+      sfStatus: string
+      omniflowStatus: ord.OrderStatus
+      totalAmount: number
+      orderDate: date-only
+      lastModified: datetime
