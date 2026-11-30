@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Week 1: the Experience API calls the DB System API directly.
+     Week 3: steps 2-3 of submit-order move into the Order Orchestration (Process) API. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <!-- ============================ HEALTH ============================ -->
+    <sub-flow name="health-check">
+        <try doc:name="Ping DB System API">
+            <http:request method="GET" doc:name="GET /health" config-ref="db-sys-api-request-config"
+                          path="/health" responseTimeout="10000" target="dbSys"
+                          targetValue="#['UP']"/>
+            <error-handler>
+                <on-error-continue type="ANY">
+                    <logger level="WARN" doc:name="Log health failure"
+                            message="#['db-sys-api health check failed: ' ++ (error.errorType.namespace default '') ++ ':' ++ (error.errorType.identifier default '') ++ ' - ' ++ (error.description default '')]"/>
+                    <set-variable variableName="dbSys" value="DOWN"/>
+                </on-error-continue>
+            </error-handler>
+        </try>
+        <ee:transform doc:name="Health body">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: if (vars.dbSys == "UP") "UP" else "DEGRADED",
+  app: p('app.name'),
+  dependencies: { dbSysApi: vars.dbSys },
+  timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ssXXX"}
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <!-- ========================= SUBMIT ORDER ========================= -->
+    <sub-flow name="submit-order">
+        <logger level="INFO" doc:name="ORDER_RECEIVED"
+                message="#[write({event: 'ORDER_RECEIVED', channel: payload.channel, externalOrderId: payload.externalOrderId, lines: sizeOf(payload.items)}, 'application/json', {indent: false})]"/>
+
+        <!-- 1. Channel payload -> canonical order (DataWeave) -->
+        <ee:transform doc:name="To canonical order">
+            <ee:variables>
+                <ee:set-variable resource="dwl/to-canonical-order.dwl" variableName="canonicalOrder"/>
+            </ee:variables>
+        </ee:transform>
+
+        <!-- 2. Stock check -->
+        <http:request method="POST" doc:name="POST /inventory-availability" config-ref="db-sys-api-request-config"
+                      path="/inventory-availability" responseTimeout="${db-sys.timeout}" target="stockCheck">
+            <http:body><![CDATA[#[output application/json --- { items: vars.canonicalOrder.items map { sku: $.sku, quantity: $.quantity } }]]]></http:body>
+        </http:request>
+        <choice doc:name="All in stock?">
+            <when expression="#[not (vars.stockCheck.allAvailable default false)]">
+                <set-variable variableName="errorDetails" doc:name="Unavailable lines"
+                              value="#[vars.stockCheck.items filter ((line) -> not line.inStock)]"/>
+                <logger level="WARN" doc:name="ORDER_REJECTED_STOCK"
+                        message="#[write({event: 'ORDER_REJECTED_STOCK', externalOrderId: vars.canonicalOrder.externalOrderId, skus: vars.errorDetails.sku}, 'application/json', {indent: false})]"/>
+                <raise-error type="APP:OUT_OF_STOCK" description="One or more items are not available in the requested quantity"/>
+            </when>
+        </choice>
+
+        <!-- 3. Persist (idempotent: 201 new, 200 replay) -->
+        <http:request method="POST" doc:name="POST /orders" config-ref="db-sys-api-request-config"
+                      path="/orders" responseTimeout="${db-sys.timeout}">
+            <http:body><![CDATA[#[vars.canonicalOrder]]]></http:body>
+        </http:request>
+        <set-variable variableName="httpStatus" doc:name="201 / 200"
+                      value="#[if (attributes.statusCode == 201) 201 else 200]"/>
+
+        <ee:transform doc:name="OrderAccepted">
+            <ee:message>
+                <ee:set-payload resource="dwl/order-accepted.dwl"/>
+            </ee:message>
+        </ee:transform>
+        <logger level="INFO" doc:name="ORDER_ACCEPTED"
+                message="#[write({event: 'ORDER_ACCEPTED', orderId: payload.orderId, replayed: payload.replayed, total: payload.totalAmount}, 'application/json', {indent: false})]"/>
+    </sub-flow>
+
+    <!-- =========================== QUERIES =========================== -->
+    <sub-flow name="get-order">
+        <http:request method="GET" doc:name="GET /orders/{orderId}" config-ref="db-sys-api-request-config"
+                      path="/orders/{orderId}" responseTimeout="${db-sys.timeout}">
+            <http:uri-params><![CDATA[#[{ orderId: vars.orderId }]]]></http:uri-params>
+        </http:request>
+        <ee:transform doc:name="Channel view">
+            <ee:message>
+                <ee:set-payload resource="dwl/to-channel-order.dwl"/>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <sub-flow name="list-orders">
+        <http:request method="GET" doc:name="GET /orders" config-ref="db-sys-api-request-config"
+                      path="/orders" responseTimeout="${db-sys.timeout}">
+            <http:query-params><![CDATA[#[attributes.queryParams filterObject ((value) -> value != null)]]]></http:query-params>
+        </http:request>
+    </sub-flow>
+</mule>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- APIkit router + one flow per RAML method. Business logic lives in implementation.xml. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd">
+
+    <flow name="order-exp-api-main">
+        <http:listener config-ref="order-exp-api-httpListenerConfig" path="/api/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[(vars.outboundHeaders default {}) ++ {'X-Correlation-ID': correlationId}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[(vars.outboundHeaders default {}) ++ {'X-Correlation-ID': correlationId}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:router config-ref="order-exp-api-config"/>
+    </flow>
+
+    <flow name="order-exp-api-console">
+        <http:listener config-ref="order-exp-api-httpListenerConfig" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="order-exp-api-config"/>
+    </flow>
+
+    <flow name="get:\health:order-exp-api-config">
+        <flow-ref name="health-check"/>
+    </flow>
+
+    <flow name="post:\orders:application\json:order-exp-api-config">
+        <flow-ref name="submit-order"/>
+    </flow>
+
+    <flow name="get:\orders:order-exp-api-config">
+        <flow-ref name="list-orders"/>
+    </flow>
+
+    <flow name="get:\orders\(orderId):order-exp-api-config">
+        <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]"/>
+        <flow-ref name="get-order"/>
+    </flow>
+</mule>

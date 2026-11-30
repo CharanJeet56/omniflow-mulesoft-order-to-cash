@@ -1,0 +1,103 @@
+#%RAML 1.0
+title: OmniFlow Order Experience API
+version: v1
+baseUri: https://{host}/api
+baseUriParameters:
+  host:
+    description: localhost:8081 locally, or the CloudHub 2.0 public endpoint
+protocols: [ HTTPS, HTTP ]
+mediaType: application/json
+description: |
+  Single entry point for web, mobile and partner channels to submit and track orders.
+  Part of the OmniFlow Order-to-Cash integration hub (API-led: Experience layer).
+
+uses:
+  ord: libraries/order-types.raml
+
+traits:
+  correlated: !include traits/correlated.raml
+  pageable: !include traits/pageable.raml
+
+/health:
+  get:
+    description: Liveness of this API and its downstream System API.
+    responses:
+      200:
+        body:
+          application/json:
+            type: ord.Health
+
+/orders:
+  post:
+    is: [ correlated ]
+    description: |
+      Submit an order. Validated against the canonical schema, stock-checked, then stored.
+      Idempotent on (channel, externalOrderId): resubmitting returns 200 with the original orderId.
+    body:
+      application/json:
+        type: ord.OrderRequest
+        example: !include examples/create-order-request.json
+    responses:
+      201:
+        description: Order created
+        body:
+          application/json:
+            type: ord.OrderAccepted
+            example: !include examples/order-accepted.json
+      200:
+        description: Duplicate submission, original order returned (replayed = true)
+        body:
+          application/json:
+            type: ord.OrderAccepted
+      400:
+        description: Request failed schema validation
+        body:
+          application/json:
+            type: ord.Error
+      422:
+        description: One or more items out of stock
+        body:
+          application/json:
+            type: ord.Error
+            example: !include examples/error-out-of-stock.json
+      502:
+        body:
+          application/json:
+            type: ord.Error
+      503:
+        body:
+          application/json:
+            type: ord.Error
+
+  get:
+    is: [ correlated, pageable ]
+    description: List orders, newest first.
+    queryParameters:
+      status?: ord.OrderStatus
+      channel?: ord.Channel
+    responses:
+      200:
+        body:
+          application/json:
+            type: ord.OrderList
+            example: !include examples/order-list.json
+
+  /{orderId}:
+    uriParameters:
+      orderId:
+        type: string
+        pattern: '^ORD-[0-9]{6,12}$'
+        example: ORD-100001
+    get:
+      is: [ correlated ]
+      description: Order status and details.
+      responses:
+        200:
+          body:
+            application/json:
+              type: ord.Order
+              example: !include examples/order.json
+        404:
+          body:
+            application/json:
+              type: ord.Error

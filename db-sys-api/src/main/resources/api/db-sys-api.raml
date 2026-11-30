@@ -1,0 +1,148 @@
+#%RAML 1.0
+title: OmniFlow DB System API
+version: v1
+baseUri: https://{host}/api
+protocols: [ HTTPS, HTTP ]
+mediaType: application/json
+description: |
+  System API over the OmniFlow PostgreSQL database (orders and inventory).
+  Hides SQL, schemas and stored functions behind a stable, reusable contract.
+
+uses:
+  ord: libraries/order-types.raml
+  inv: libraries/inventory-types.raml
+
+traits:
+  correlated: !include traits/correlated.raml
+  pageable: !include traits/pageable.raml
+
+/health:
+  get:
+    responses:
+      200:
+        body:
+          application/json:
+            type: ord.Health
+
+/orders:
+  post:
+    is: [ correlated ]
+    description: Insert order + lines in one transaction. Idempotent on (channel, externalOrderId).
+    body:
+      application/json:
+        type: inv.CanonicalOrder
+        example: !include examples/sys-create-order-request.json
+    responses:
+      201:
+        description: Created
+        body:
+          application/json:
+            type: inv.OrderCreated
+            example: !include examples/sys-order-created.json
+      200:
+        description: Already existed, original orderId returned
+        body:
+          application/json:
+            type: inv.OrderCreated
+  get:
+    is: [ correlated, pageable ]
+    queryParameters:
+      status?: ord.OrderStatus
+      channel?: ord.Channel
+    responses:
+      200:
+        body:
+          application/json:
+            type: ord.OrderList
+            example: !include examples/order-list.json
+
+  /{orderId}:
+    uriParameters:
+      orderId:
+        type: string
+        pattern: '^ORD-[0-9]{6,12}$'
+    get:
+      is: [ correlated ]
+      responses:
+        200:
+          body:
+            application/json:
+              type: ord.Order
+              example: !include examples/order.json
+        404:
+          body:
+            application/json:
+              type: ord.Error
+    patch:
+      is: [ correlated ]
+      description: Update status and/or the Salesforce / ERP references.
+      body:
+        application/json:
+          type: inv.OrderStatusUpdate
+          example: !include examples/order-status-update.json
+      responses:
+        200:
+          body:
+            application/json:
+              type: ord.Order
+        404:
+          body:
+            application/json:
+              type: ord.Error
+
+/inventory:
+  get:
+    is: [ correlated ]
+    queryParameters:
+      skus?:
+        type: string
+        description: Comma-separated SKUs. Omit to list all.
+        example: OMNI-TEE-BLK-M,OMNI-JNS-IND-32
+    responses:
+      200:
+        body:
+          application/json:
+            type: inv.InventoryItem[]
+  put:
+    is: [ correlated ]
+    description: Bulk upsert (insert new SKUs, update existing). Used by the Week 3 batch sync.
+    body:
+      application/json:
+        type: inv.InventoryUpsert[]
+        example: !include examples/inventory-upsert.json
+    responses:
+      200:
+        body:
+          application/json:
+            type: object
+            properties:
+              received: integer
+              upserted: integer
+  /{sku}:
+    get:
+      is: [ correlated ]
+      responses:
+        200:
+          body:
+            application/json:
+              type: inv.InventoryItem
+              example: !include examples/inventory-item.json
+        404:
+          body:
+            application/json:
+              type: ord.Error
+
+/inventory-availability:
+  post:
+    is: [ correlated ]
+    description: Check whether every requested SKU has enough available stock (on hand minus reserved).
+    body:
+      application/json:
+        type: inv.AvailabilityRequest
+        example: !include examples/availability-request.json
+    responses:
+      200:
+        body:
+          application/json:
+            type: inv.AvailabilityResponse
+            example: !include examples/availability-response.json

@@ -1,0 +1,13 @@
+{
+  "channel": "WEB",
+  "externalOrderId": "WEB-20261130-0001",
+  "correlationId": "7f3c1b2a-5d4e-4c6b-9a8f-1e2d3c4b5a69",
+  "currency": "INR",
+  "customer": { "email": "priya.sharma@example.com", "firstName": "Priya", "lastName": "Sharma", "phone": "+91 98765 43210" },
+  "shippingAddress": { "line1": "Plot 12, Road No. 3", "city": "Hyderabad", "state": "Telangana", "postalCode": "500034", "country": "IN" },
+  "items": [
+    { "sku": "OMNI-TEE-BLK-M", "quantity": 2, "unitPrice": 799.00 },
+    { "sku": "OMNI-JNS-IND-32", "quantity": 1, "unitPrice": 2499.00 }
+  ],
+  "totalAmount": 4097.00
+}

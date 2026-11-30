@@ -1,0 +1,10 @@
+# Local Studio runs -> Neon Postgres (no Docker needed)
+http:
+  port: "8082"
+db:
+  host: "ep-twilight-pine-bih8jg2n-pooler.c-5.ap-southeast-1.aws.neon.tech"
+  port: "5432"
+  name: "neondb"
+  user: "neondb_owner"
+  password: "PASTE_NEON_PASSWORD_HERE"   # Neon > Connect > show password. Never commit the real value.
+  sslmode: "require"

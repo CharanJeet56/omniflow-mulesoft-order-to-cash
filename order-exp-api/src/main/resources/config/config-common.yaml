@@ -1,0 +1,5 @@
+app:
+  name: "omniflow-order-exp-api"
+db-sys:
+  basePath: "/api"
+  timeout: "10000"

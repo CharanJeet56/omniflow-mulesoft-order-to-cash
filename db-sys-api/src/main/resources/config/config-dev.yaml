@@ -1,0 +1,10 @@
+# CloudHub 2.0 sandbox -> same Neon database.
+# Set db.password in Runtime Manager > Properties (hidden via mule-artifact.json).
+http:
+  port: "8081"
+db:
+  host: "ep-twilight-pine-bih8jg2n-pooler.c-5.ap-southeast-1.aws.neon.tech"
+  port: "5432"
+  name: "neondb"
+  user: "neondb_owner"
+  sslmode: "require"

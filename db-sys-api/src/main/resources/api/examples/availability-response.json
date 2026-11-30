@@ -1,0 +1,7 @@
+{
+  "allAvailable": false,
+  "items": [
+    { "sku": "OMNI-TEE-BLK-M", "requested": 2, "available": 120, "inStock": true },
+    { "sku": "OMNI-HOD-NVY-XL", "requested": 1, "available": 0, "inStock": false }
+  ]
+}

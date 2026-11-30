@@ -1,0 +1,10 @@
+{
+  "orderId": "ORD-100001",
+  "externalOrderId": "WEB-20261130-0001",
+  "status": "RECEIVED",
+  "totalAmount": 4097.00,
+  "currency": "INR",
+  "correlationId": "7f3c1b2a-5d4e-4c6b-9a8f-1e2d3c4b5a69",
+  "replayed": false,
+  "receivedAt": "2026-11-30T10:15:30Z"
+}

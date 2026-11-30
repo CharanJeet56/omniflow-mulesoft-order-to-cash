@@ -1,0 +1,12 @@
+#%RAML 1.0 Trait
+usage: Offset/limit paging for collection resources.
+queryParameters:
+  offset?:
+    type: integer
+    minimum: 0
+    default: 0
+  limit?:
+    type: integer
+    minimum: 1
+    maximum: 100
+    default: 20

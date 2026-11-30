@@ -1,0 +1,7 @@
+# Shared by every environment
+app:
+  name: "omniflow-db-sys-api"
+db:
+  pool:
+    max: "10"
+    min: "1"

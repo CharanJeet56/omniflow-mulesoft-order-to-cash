@@ -1,0 +1,588 @@
+{
+  "info": {
+    "name": "OmniFlow - Week 1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run in order with the Collection Runner or: newman run postman/omniflow.postman_collection.json"
+  },
+  "variable": [
+    {
+      "key": "expBaseUrl",
+      "value": "https://omniflow-order-exp-api-hz3c0i.5sc6y6-1.usa-e2.cloudhub.io/api"
+    },
+    {
+      "key": "sysBaseUrl",
+      "value": "https://omniflow-db-sys-api-hz3c0i.5sc6y6-4.usa-e2.cloudhub.io/api"
+    },
+    {
+      "key": "orderId",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Order Experience API",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{expBaseUrl}}/health",
+              "host": [
+                "{{expBaseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create order (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{expBaseUrl}}/orders",
+              "host": [
+                "{{expBaseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"WEB\",\n  \"externalOrderId\": \"WEB-{{runId}}\",\n  \"currency\": \"INR\",\n  \"customer\": {\n    \"email\": \"priya.sharma@example.com\",\n    \"firstName\": \"Priya\",\n    \"lastName\": \"Sharma\",\n    \"phone\": \"+91 98765 43210\"\n  },\n  \"shippingAddress\": {\n    \"line1\": \"Plot 12, Road No. 3\",\n    \"line2\": \"Banjara Hills\",\n    \"city\": \"Hyderabad\",\n    \"state\": \"Telangana\",\n    \"postalCode\": \"500034\",\n    \"country\": \"IN\"\n  },\n  \"items\": [\n    {\n      \"sku\": \"OMNI-TEE-BLK-M\",\n      \"quantity\": 2,\n      \"unitPrice\": 799.0\n    },\n    {\n      \"sku\": \"OMNI-JNS-IND-32\",\n      \"quantity\": 1,\n      \"unitPrice\": 2499.0\n    }\n  ],\n  \"notes\": \"Leave at reception\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test('has orderId', () => pm.expect(b.orderId).to.match(/^ORD-/));",
+                  "pm.test('total computed', () => pm.expect(b.totalAmount).to.eql(4097));",
+                  "pm.test('correlation header', () => pm.response.to.have.header('X-Correlation-ID'));",
+                  "pm.collectionVariables.set('orderId', b.orderId);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// fresh external id per run so this request always creates a new order",
+                  "pm.collectionVariables.set('runId', Date.now().toString());"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replay same order (200, idempotent)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{expBaseUrl}}/orders",
+              "host": [
+                "{{expBaseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"WEB\",\n  \"externalOrderId\": \"WEB-{{runId}}\",\n  \"currency\": \"INR\",\n  \"customer\": {\n    \"email\": \"priya.sharma@example.com\",\n    \"firstName\": \"Priya\",\n    \"lastName\": \"Sharma\",\n    \"phone\": \"+91 98765 43210\"\n  },\n  \"shippingAddress\": {\n    \"line1\": \"Plot 12, Road No. 3\",\n    \"line2\": \"Banjara Hills\",\n    \"city\": \"Hyderabad\",\n    \"state\": \"Telangana\",\n    \"postalCode\": \"500034\",\n    \"country\": \"IN\"\n  },\n  \"items\": [\n    {\n      \"sku\": \"OMNI-TEE-BLK-M\",\n      \"quantity\": 2,\n      \"unitPrice\": 799.0\n    },\n    {\n      \"sku\": \"OMNI-JNS-IND-32\",\n      \"quantity\": 1,\n      \"unitPrice\": 2499.0\n    }\n  ],\n  \"notes\": \"Leave at reception\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 replay', () => pm.response.to.have.status(200));",
+                  "pm.test('same orderId', () => pm.expect(pm.response.json().orderId).to.eql(pm.collectionVariables.get('orderId')));",
+                  "pm.test('replayed flag', () => pm.expect(pm.response.json().replayed).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Out of stock (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{expBaseUrl}}/orders",
+              "host": [
+                "{{expBaseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"WEB\",\n  \"externalOrderId\": \"WEB-{{runId}}-OOS\",\n  \"currency\": \"INR\",\n  \"customer\": {\n    \"email\": \"priya.sharma@example.com\",\n    \"firstName\": \"Priya\",\n    \"lastName\": \"Sharma\",\n    \"phone\": \"+91 98765 43210\"\n  },\n  \"shippingAddress\": {\n    \"line1\": \"Plot 12, Road No. 3\",\n    \"line2\": \"Banjara Hills\",\n    \"city\": \"Hyderabad\",\n    \"state\": \"Telangana\",\n    \"postalCode\": \"500034\",\n    \"country\": \"IN\"\n  },\n  \"items\": [\n    {\n      \"sku\": \"OMNI-HOD-NVY-XL\",\n      \"quantity\": 1,\n      \"unitPrice\": 1999.0\n    }\n  ],\n  \"notes\": \"Leave at reception\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422', () => pm.response.to.have.status(422));",
+                  "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('OUT_OF_STOCK'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid payload (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{expBaseUrl}}/orders",
+              "host": [
+                "{{expBaseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"FAX\",\n  \"externalOrderId\": \"\",\n  \"customer\": {\n    \"email\": \"not-an-email\"\n  },\n  \"items\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('code', () => pm.expect(pm.response.json().code).to.eql('BAD_REQUEST'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get order",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{expBaseUrl}}/orders/{{orderId}}",
+              "host": [
+                "{{expBaseUrl}}"
+              ],
+              "path": [
+                "orders",
+                "{{orderId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('2 lines', () => pm.expect(pm.response.json().items.length).to.eql(2));",
+                  "pm.test('internal fields hidden', () => pm.expect(pm.response.json()).to.not.have.property('correlationId'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get unknown order (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{expBaseUrl}}/orders/ORD-999999999",
+              "host": [
+                "{{expBaseUrl}}"
+              ],
+              "path": [
+                "orders",
+                "ORD-999999999"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List WEB orders",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{expBaseUrl}}/orders?channel=WEB&limit=10",
+              "host": [
+                "{{expBaseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ],
+              "query": [
+                {
+                  "key": "channel",
+                  "value": "WEB"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('paged', () => pm.expect(pm.response.json().page.limit).to.eql(10));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "DB System API (internal)",
+      "item": [
+        {
+          "name": "Inventory - list some",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{sysBaseUrl}}/inventory?skus=OMNI-TEE-BLK-M,OMNI-HOD-NVY-XL",
+              "host": [
+                "{{sysBaseUrl}}"
+              ],
+              "path": [
+                "inventory"
+              ],
+              "query": [
+                {
+                  "key": "skus",
+                  "value": "OMNI-TEE-BLK-M,OMNI-HOD-NVY-XL"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Inventory - one SKU",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{sysBaseUrl}}/inventory/OMNI-TEE-BLK-M",
+              "host": [
+                "{{sysBaseUrl}}"
+              ],
+              "path": [
+                "inventory",
+                "OMNI-TEE-BLK-M"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Inventory - bulk upsert",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{sysBaseUrl}}/inventory",
+              "host": [
+                "{{sysBaseUrl}}"
+              ],
+              "path": [
+                "inventory"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  {\n    \"sku\": \"OMNI-HOD-NVY-XL\",\n    \"productName\": \"Hoodie Navy XL\",\n    \"warehouse\": \"HYD-01\",\n    \"onHand\": 0,\n    \"unitPrice\": 1999.0\n  },\n  {\n    \"sku\": \"OMNI-TEE-GRN-S\",\n    \"productName\": \"Classic Tee Green S\",\n    \"warehouse\": \"HYD-01\",\n    \"onHand\": 40,\n    \"unitPrice\": 799.0\n  }\n]",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2 upserted', () => pm.expect(pm.response.json().received).to.eql(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Availability check",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{sysBaseUrl}}/inventory-availability",
+              "host": [
+                "{{sysBaseUrl}}"
+              ],
+              "path": [
+                "inventory-availability"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"sku\": \"OMNI-TEE-BLK-M\",\n      \"quantity\": 2\n    },\n    {\n      \"sku\": \"OMNI-HOD-NVY-XL\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Order - patch status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{sysBaseUrl}}/orders/{{orderId}}",
+              "host": [
+                "{{sysBaseUrl}}"
+              ],
+              "path": [
+                "orders",
+                "{{orderId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CONFIRMED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('confirmed', () => pm.expect(pm.response.json().status).to.eql('CONFIRMED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

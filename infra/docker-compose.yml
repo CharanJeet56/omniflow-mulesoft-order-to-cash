@@ -1,0 +1,26 @@
+# OmniFlow local infrastructure.
+# Week 1: PostgreSQL. Later weeks add SFTP, ActiveMQ and Kafka here.
+#   docker compose up -d
+#   docker compose down        (keep data)
+#   docker compose down -v     (wipe data and re-run the init scripts)
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: omniflow-postgres
+    environment:
+      POSTGRES_DB: omniflow
+      POSTGRES_USER: omniflow
+      POSTGRES_PASSWORD: omniflow_local_pw   # local-only throwaway password
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U omniflow -d omniflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

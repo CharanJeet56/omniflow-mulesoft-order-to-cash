@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <!-- ============================ HEALTH ============================ -->
+    <sub-flow name="health-check">
+        <db:select doc:name="SELECT 1" config-ref="omniflow-db-config">
+            <db:sql><![CDATA[SELECT 1 AS ok]]></db:sql>
+        </db:select>
+        <ee:transform doc:name="Health body">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "UP",
+  app: p('app.name'),
+  dependencies: { postgres: "UP" },
+  timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ssXXX"}
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <!-- ============================ ORDERS ============================ -->
+    <sub-flow name="create-order">
+        <logger level="INFO" doc:name="Log request"
+                message="#[write({event: 'DB_CREATE_ORDER', channel: payload.channel, externalOrderId: payload.externalOrderId, lines: sizeOf(payload.items)}, 'application/json', {indent: false})]"/>
+        <!-- Stored function: inserts header + lines atomically, idempotent on (channel, externalOrderId) -->
+        <db:select doc:name="omniflow.create_order()" config-ref="omniflow-db-config">
+            <db:sql><![CDATA[SELECT new_order_id, created FROM omniflow.create_order(CAST(:orderJson AS jsonb))]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ orderJson: write(payload, 'application/json', {indent: false}) }]]]></db:input-parameters>
+        </db:select>
+        <set-variable variableName="httpStatus" doc:name="201 or 200 (replay)"
+                      value="#[if (payload[0].created) 201 else 200]"/>
+        <ee:transform doc:name="OrderCreated">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  orderId: payload[0].new_order_id,
+  status: "RECEIVED",
+  created: payload[0].created
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <sub-flow name="list-orders">
+        <set-variable variableName="paging" doc:name="paging"
+                      value="#[{ offset: (attributes.queryParams.offset default 0) as Number, limit: (attributes.queryParams.limit default 20) as Number }]"/>
+        <db:select doc:name="Select orders" config-ref="omniflow-db-config">
+            <db:sql><![CDATA[SELECT order_id, external_order_id, channel, status, customer_email, currency, total_amount,
+       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+       COUNT(*) OVER() AS total_count
+  FROM omniflow.orders
+ WHERE (CAST(:status AS text) IS NULL OR status = CAST(:status AS text))
+   AND (CAST(:channel AS text) IS NULL OR channel = CAST(:channel AS text))
+ ORDER BY created_at DESC
+ LIMIT CAST(:limit AS int) OFFSET CAST(:offset AS int)]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+  status: attributes.queryParams.status,
+  channel: attributes.queryParams.channel,
+  limit: vars.paging.limit,
+  offset: vars.paging.offset
+}]]]></db:input-parameters>
+        </db:select>
+        <ee:transform doc:name="OrderList">
+            <ee:message>
+                <ee:set-payload resource="dwl/list-orders-response.dwl"/>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <sub-flow name="get-order">
+        <db:select doc:name="omniflow.get_order()" config-ref="omniflow-db-config">
+            <db:sql><![CDATA[SELECT omniflow.get_order(:orderId)::text AS order_json]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ orderId: vars.orderId }]]]></db:input-parameters>
+        </db:select>
+        <choice doc:name="Found?">
+            <when expression="#[payload[0].order_json == null]">
+                <set-variable variableName="errorMessage" value="#['Order ' ++ vars.orderId ++ ' not found']"/>
+                <raise-error type="APP:NOT_FOUND" description="Order not found"/>
+            </when>
+        </choice>
+        <ee:transform doc:name="Order">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+read(payload[0].order_json, "application/json")]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <sub-flow name="update-order">
+        <db:update doc:name="Update status / refs" config-ref="omniflow-db-config">
+            <db:sql><![CDATA[UPDATE omniflow.orders
+   SET status        = COALESCE(CAST(:status AS text), status),
+       sf_order_id   = COALESCE(CAST(:sfOrderId AS text), sf_order_id),
+       erp_order_ref = COALESCE(CAST(:erpOrderRef AS text), erp_order_ref),
+       updated_at    = now()
+ WHERE order_id = CAST(:orderId AS text)]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+  status: payload.status,
+  sfOrderId: payload.sfOrderId,
+  erpOrderRef: payload.erpOrderRef,
+  orderId: vars.orderId
+}]]]></db:input-parameters>
+        </db:update>
+        <choice doc:name="Updated?">
+            <when expression="#[payload.affectedRows == 0]">
+                <set-variable variableName="errorMessage" value="#['Order ' ++ vars.orderId ++ ' not found']"/>
+                <raise-error type="APP:NOT_FOUND" description="Order not found"/>
+            </when>
+        </choice>
+        <flow-ref doc:name="Return updated order" name="get-order"/>
+    </sub-flow>
+
+    <!-- =========================== INVENTORY =========================== -->
+    <sub-flow name="list-inventory">
+        <db:select doc:name="Select inventory" config-ref="omniflow-db-config">
+            <db:sql><![CDATA[SELECT sku, product_name, warehouse, on_hand, reserved, (on_hand - reserved) AS available, unit_price,
+       to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
+  FROM omniflow.inventory
+ WHERE (CAST(:skus AS text) IS NULL OR sku = ANY(string_to_array(CAST(:skus AS text), ',')))
+ ORDER BY sku]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ skus: attributes.queryParams.skus }]]]></db:input-parameters>
+        </db:select>
+        <ee:transform doc:name="InventoryItem[]">
+            <ee:message>
+                <ee:set-payload resource="dwl/inventory-response.dwl"/>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <sub-flow name="get-inventory-item">
+        <set-variable variableName="sku" value="#[attributes.uriParams.sku]"/>
+        <db:select doc:name="Select SKU" config-ref="omniflow-db-config">
+            <db:sql><![CDATA[SELECT sku, product_name, warehouse, on_hand, reserved, (on_hand - reserved) AS available, unit_price,
+       to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
+  FROM omniflow.inventory WHERE sku = :sku]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ sku: vars.sku }]]]></db:input-parameters>
+        </db:select>
+        <choice doc:name="Found?">
+            <when expression="#[isEmpty(payload)]">
+                <set-variable variableName="errorMessage" value="#['SKU ' ++ vars.sku ++ ' not found']"/>
+                <raise-error type="APP:NOT_FOUND" description="SKU not found"/>
+            </when>
+        </choice>
+        <ee:transform doc:name="InventoryItem">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var row = payload[0]
+---
+{
+  sku: row.sku,
+  productName: row.product_name,
+  warehouse: row.warehouse,
+  onHand: row.on_hand as Number,
+  reserved: row.reserved as Number,
+  available: row.available as Number,
+  unitPrice: row.unit_price as Number,
+  updatedAt: row.updated_at
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <sub-flow name="upsert-inventory">
+        <set-variable variableName="received" value="#[sizeOf(payload)]"/>
+        <ee:transform doc:name="Normalise rows">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map (r) -> {
+  sku: upper(trim(r.sku)),
+  productName: trim(r.productName),
+  warehouse: r.warehouse default "HYD-01",
+  onHand: r.onHand as Number,
+  unitPrice: r.unitPrice as Number
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        <!-- Bulk insert: one JDBC batch for all rows, ON CONFLICT turns it into an upsert -->
+        <db:bulk-insert doc:name="Bulk upsert" config-ref="omniflow-db-config">
+            <db:sql><![CDATA[INSERT INTO omniflow.inventory (sku, product_name, warehouse, on_hand, unit_price, updated_at)
+VALUES (:sku, :productName, :warehouse, :onHand, :unitPrice, now())
+ON CONFLICT (sku) DO UPDATE
+   SET product_name = EXCLUDED.product_name,
+       warehouse    = EXCLUDED.warehouse,
+       on_hand      = EXCLUDED.on_hand,
+       unit_price   = EXCLUDED.unit_price,
+       updated_at   = now()]]></db:sql>
+        </db:bulk-insert>
+        <ee:transform doc:name="Summary">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  received: vars.received,
+  // JDBC drivers may report -2 (SUCCESS_NO_INFO) per row in a batch, so count non-failures
+  upserted: sizeOf(payload filter ((count) -> count != -3))
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <sub-flow name="check-availability">
+        <set-variable variableName="request" value="#[payload]"/>
+        <db:select doc:name="Stock for SKUs" config-ref="omniflow-db-config">
+            <db:sql><![CDATA[SELECT sku, (on_hand - reserved) AS available
+  FROM omniflow.inventory
+ WHERE sku = ANY(string_to_array(CAST(:skus AS text), ','))]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ skus: payload.items.sku joinBy "," }]]]></db:input-parameters>
+        </db:select>
+        <ee:transform doc:name="AvailabilityResponse">
+            <ee:message>
+                <ee:set-payload resource="dwl/availability-response.dwl"/>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+</mule>

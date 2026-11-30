@@ -1,0 +1,78 @@
+#%RAML 1.0 Library
+usage: Inventory and persistence-specific types for the OmniFlow DB System API.
+
+uses:
+  ord: order-types.raml
+
+types:
+  CanonicalOrder:
+    type: ord.OrderRequest
+    description: Canonical order written by the Process/Experience layer.
+    properties:
+      correlationId?: string
+      currency: ord.CurrencyCode
+      totalAmount: { type: number, minimum: 0 }
+
+  OrderCreated:
+    type: object
+    properties:
+      orderId: string
+      status: ord.OrderStatus
+      created:
+        type: boolean
+        description: false when the (channel, externalOrderId) already existed
+
+  OrderStatusUpdate:
+    type: object
+    minProperties: 1
+    properties:
+      status?: ord.OrderStatus
+      sfOrderId?: { type: string, maxLength: 18 }
+      erpOrderRef?: { type: string, maxLength: 40 }
+
+  InventoryItem:
+    type: object
+    properties:
+      sku: string
+      productName: string
+      warehouse: string
+      onHand: integer
+      reserved: integer
+      available: integer
+      unitPrice: number
+      updatedAt: datetime
+
+  InventoryUpsert:
+    type: object
+    properties:
+      sku: { type: string, minLength: 3, maxLength: 40 }
+      productName: { type: string, minLength: 1, maxLength: 120 }
+      warehouse?: { type: string, maxLength: 20, default: HYD-01 }
+      onHand: { type: integer, minimum: 0 }
+      unitPrice: { type: number, minimum: 0 }
+
+  AvailabilityRequest:
+    type: object
+    properties:
+      items:
+        type: array
+        minItems: 1
+        items:
+          type: object
+          properties:
+            sku: string
+            quantity: { type: integer, minimum: 1 }
+
+  AvailabilityResponse:
+    type: object
+    properties:
+      allAvailable: boolean
+      items:
+        type: array
+        items:
+          type: object
+          properties:
+            sku: string
+            requested: integer
+            available: integer
+            inStock: boolean

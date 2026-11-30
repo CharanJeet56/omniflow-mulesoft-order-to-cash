@@ -1,0 +1,142 @@
+#%RAML 1.0 Library
+usage: Canonical OmniFlow order types (publish to Exchange as a RAML library fragment and reuse).
+
+types:
+  Channel:
+    type: string
+    enum: [WEB, MOBILE, PARTNER]
+
+  OrderStatus:
+    type: string
+    enum: [RECEIVED, CONFIRMED, REJECTED, SHIPPED, CANCELLED]
+
+  CurrencyCode:
+    type: string
+    pattern: '^[A-Z]{3}$'
+    example: INR
+
+  Address:
+    type: object
+    properties:
+      line1: { type: string, minLength: 1, maxLength: 120 }
+      line2?: { type: string, maxLength: 120 }
+      city: { type: string, minLength: 1, maxLength: 60 }
+      state: { type: string, minLength: 1, maxLength: 60 }
+      postalCode: { type: string, pattern: '^[A-Za-z0-9 -]{3,10}$' }
+      country:
+        type: string
+        description: ISO 3166-1 alpha-2 country code
+        pattern: '^[A-Z]{2}$'
+
+  Customer:
+    type: object
+    properties:
+      email: { type: string, pattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$', maxLength: 254 }
+      firstName: { type: string, minLength: 1, maxLength: 80 }
+      lastName: { type: string, minLength: 1, maxLength: 80 }
+      phone?: { type: string, pattern: '^\+?[0-9 -]{7,20}$' }
+
+  OrderItemRequest:
+    type: object
+    properties:
+      sku: { type: string, minLength: 3, maxLength: 40 }
+      quantity: { type: integer, minimum: 1, maximum: 999 }
+      unitPrice: { type: number, minimum: 0 }
+
+  OrderRequest:
+    type: object
+    description: Order as submitted by a sales channel.
+    properties:
+      channel: Channel
+      externalOrderId:
+        type: string
+        description: The channel's own order id. Together with channel it is the idempotency key.
+        minLength: 1
+        maxLength: 64
+      currency?: CurrencyCode
+      customer: Customer
+      shippingAddress: Address
+      items:
+        type: array
+        items: OrderItemRequest
+        minItems: 1
+        maxItems: 50
+      notes?: { type: string, maxLength: 500 }
+
+  OrderAccepted:
+    type: object
+    properties:
+      orderId: string
+      externalOrderId: string
+      status: OrderStatus
+      totalAmount: number
+      currency: CurrencyCode
+      correlationId: string
+      replayed:
+        type: boolean
+        description: true when this externalOrderId was already received and the original order is returned
+      receivedAt: datetime
+
+  OrderLine:
+    type: object
+    properties:
+      lineNo: integer
+      sku: string
+      quantity: integer
+      unitPrice: number
+      lineTotal: number
+
+  Order:
+    type: object
+    properties:
+      orderId: string
+      externalOrderId: string
+      channel: Channel
+      status: OrderStatus
+      customer: Customer
+      shippingAddress: Address
+      currency: CurrencyCode
+      totalAmount: number
+      items: OrderLine[]
+      createdAt: datetime
+      updatedAt: datetime
+
+  OrderSummary:
+    type: object
+    properties:
+      orderId: string
+      externalOrderId: string
+      channel: Channel
+      status: OrderStatus
+      customerEmail: string
+      currency: CurrencyCode
+      totalAmount: number
+      createdAt: datetime
+
+  OrderList:
+    type: object
+    properties:
+      data: OrderSummary[]
+      page:
+        type: object
+        properties:
+          offset: integer
+          limit: integer
+          total: integer
+
+  Health:
+    type: object
+    properties:
+      status: { type: string, enum: [UP, DEGRADED, DOWN] }
+      app: string
+      dependencies?: object
+      timestamp: datetime
+
+  Error:
+    type: object
+    properties:
+      code: string
+      message: string
+      correlationId: string
+      timestamp: datetime
+      details?: any

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- APIkit router + one flow per RAML method. Flows delegate to sub-flows in implementation.xml.
+     If you change the RAML, right-click the project > Mule > Generate Flows from Local REST API. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd">
+
+    <flow name="db-sys-api-main">
+        <http:listener config-ref="db-sys-api-httpListenerConfig" path="/api/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[(vars.outboundHeaders default {}) ++ {'X-Correlation-ID': correlationId}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[(vars.outboundHeaders default {}) ++ {'X-Correlation-ID': correlationId}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:router config-ref="db-sys-api-config"/>
+    </flow>
+
+    <flow name="db-sys-api-console">
+        <http:listener config-ref="db-sys-api-httpListenerConfig" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="db-sys-api-config"/>
+    </flow>
+
+    <flow name="get:\health:db-sys-api-config">
+        <flow-ref name="health-check"/>
+    </flow>
+
+    <flow name="post:\orders:application\json:db-sys-api-config">
+        <flow-ref name="create-order"/>
+    </flow>
+
+    <flow name="get:\orders:db-sys-api-config">
+        <flow-ref name="list-orders"/>
+    </flow>
+
+    <flow name="get:\orders\(orderId):db-sys-api-config">
+        <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]"/>
+        <flow-ref name="get-order"/>
+    </flow>
+
+    <flow name="patch:\orders\(orderId):application\json:db-sys-api-config">
+        <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]"/>
+        <flow-ref name="update-order"/>
+    </flow>
+
+    <flow name="get:\inventory:db-sys-api-config">
+        <flow-ref name="list-inventory"/>
+    </flow>
+
+    <flow name="put:\inventory:application\json:db-sys-api-config">
+        <flow-ref name="upsert-inventory"/>
+    </flow>
+
+    <flow name="get:\inventory\(sku):db-sys-api-config">
+        <flow-ref name="get-inventory-item"/>
+    </flow>
+
+    <flow name="post:\inventory-availability:application\json:db-sys-api-config">
+        <flow-ref name="check-availability"/>
+    </flow>
+</mule>

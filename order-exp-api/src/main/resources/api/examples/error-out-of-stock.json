@@ -1,0 +1,7 @@
+{
+  "code": "OUT_OF_STOCK",
+  "message": "One or more items are not available in the requested quantity",
+  "correlationId": "7f3c1b2a-5d4e-4c6b-9a8f-1e2d3c4b5a69",
+  "timestamp": "2026-11-30T10:15:30Z",
+  "details": [ { "sku": "OMNI-HOD-NVY-XL", "requested": 1, "available": 0, "inStock": false } ]
+}
